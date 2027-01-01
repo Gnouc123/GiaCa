@@ -1,5 +1,8 @@
 # Nhật ký thay đổi
 
+## v1.7.1
+- Giá và lãi suất được nhúng sẵn vào trang lúc đăng nên hiện cùng lúc với trang, không chờ tải dữ liệu.
+
 ## v1.7.0
 - Thêm ETF FUEVFVND: thẻ giá, biểu đồ 5 năm và mô phỏng DCA.
 - Ô lãi suất tiết kiệm trải hết chiều ngang trang.
