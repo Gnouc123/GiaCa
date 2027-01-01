@@ -2,6 +2,7 @@
 
 ## v1.7.1
 - Giá và lãi suất được nhúng sẵn vào trang lúc đăng nên hiện cùng lúc với trang, không chờ tải dữ liệu.
+- Biểu đồ và DCA hiện sau, khi lịch sử giá tải xong; một file lịch sử lỗi chỉ ảnh hưởng biểu đồ của nó.
 
 ## v1.7.0
 - Thêm ETF FUEVFVND: thẻ giá, biểu đồ 5 năm và mô phỏng DCA.
