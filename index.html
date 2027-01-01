@@ -39,6 +39,7 @@ h1{font-family:Georgia,"Times New Roman",serif;font-weight:400;font-size:28px;ma
 .dca-sum b{display:block;font-size:18px;color:var(--fg);font-weight:600}
 .dca-sum b.up{color:var(--up)}.dca-sum b.down{color:var(--down)}
 .dca-chart{min-height:220px}
+#dca.wait{visibility:hidden;min-height:100vh}
 .legend{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .lg{display:inline-block;width:14px;height:3px;border-radius:2px;margin-left:8px}
 .lg-s{background:#c08a2c}.lg-v{background:var(--fg)}.lg-i{background:var(--muted);height:0;border-top:2px dashed var(--muted)}
@@ -68,6 +69,7 @@ h3{margin:0;font-size:15px;font-weight:600}
 .chg.up{color:var(--up)}.chg.down{color:var(--down)}
 .chg small{font-weight:400;color:var(--muted);font-size:11px;margin-left:4px}
 .chart{position:relative;min-height:170px;margin-top:8px}
+.chart svg{display:block}
 .chart svg text{fill:var(--muted);font-size:11px}
 .chart .gl line{stroke:var(--grid)}
 .chart .domain{stroke:var(--line)}
@@ -107,7 +109,7 @@ footer{color:var(--muted);font-size:11px;margin-top:20px;display:flex;flex-wrap:
     <div class="card" id="lai-suat"><div class="top"><h3>Top 5 lãi suất tiết kiệm</h3><span class="date">%/năm</span></div><div class="ls-cols"><div><div class="ls-term">6 tháng</div><ol class="ls-list" data-term="m6"></ol></div><div><div class="ls-term">12 tháng</div><ol class="ls-list" data-term="m12"></ol></div></div><div class="ls-foot">Nguồn 24HMoney · "online": chỉ khi gửi qua app</div></div>
   </div>
   </section>
-  <section id="dca" hidden>
+  <section id="dca" class="wait" hidden>
     <div class="bar dca-form">
       <label>Mỗi tháng <input id="dca-amt" type="text" inputmode="numeric" value="1.000.000"> đ</label>
       <label>vào ngày <select id="dca-day"></select></label>
@@ -144,7 +146,9 @@ footer{color:var(--muted);font-size:11px;margin-top:20px;display:flex;flex-wrap:
 <script id="gia-san" type="application/json">null</script>
 <script>
 (async function(){
-  const names = ['funds','fund_history','etf','etf_history','btc','btc_history','gold','gold_history','deposit'];
+  const PRICES = ['funds','etf','btc','gold','deposit'], HISTORY = ['fund_history','etf_history','btc_history','gold_history'];
+  const latest = ns => ns.map(n => (D[n] && D[n].at) || '').sort().pop();
+  let loaded = false;  // true khi đã có đủ giá và lịch sử
   const D = {};
   const unpack = j => { if (j.cols) j.rows = j.rows.map(a => Object.fromEntries(j.cols.map((c, i) => [c, a[i]]))); return j; };
   const load = async n => {
@@ -164,19 +168,18 @@ footer{color:var(--muted);font-size:11px;margin-top:20px;display:flex;flex-wrap:
     const b = rows('btc')[0] || {}; set('p-BTC', b.usd != null ? nf.format(b.usd) : '—');
     const g = rows('gold').find(r => r.product === 'Vàng Nhẫn DOJI') || {}; set('p-GOLD', g.sell != null ? nf.format(g.sell) : '—');
     // Mỗi lần chạy ghi cùng một mốc 'at' cho mọi file: file có mốc cũ hơn là nguồn vừa lấy lỗi
-    const at = names.map(n => (D[n] && D[n].at) || '').sort().pop();
+    const at = latest([...PRICES, ...HISTORY]);
     if (at) {
       const stale = [['funds', 'DCDS, VESAF'], ['etf', 'E1VFVN30, FUEVFVND'], ['btc', 'Bitcoin'], ['gold', 'vàng DOJI'], ['deposit', 'lãi suất']].filter(([n]) => !D[n] || D[n].at !== at).map(x => x[1]);
       set('updated', 'Cập nhật ' + new Date(at).toLocaleString('vi-VN', {timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short'}) + (stale.length ? ' · Chưa lấy được giá mới: ' + stale.join(', ') : ''));
     }
   }
   // Giá được nhúng sẵn lúc đăng trang (xem update.yml); mở thẳng từ kho thì là null và tải như thường
+  let pre = null;
   try {
-    const pre = JSON.parse(document.getElementById('gia-san').textContent);
+    pre = JSON.parse(document.getElementById('gia-san').textContent);
     if (pre) { for (const n in pre) D[n] = unpack(pre[n]); showPrices(); drawRates(); }
-  } catch (e) { console.error(e); }
-  await Promise.all([...names.map(load), domReady]);
-  showPrices();
+  } catch (e) { pre = null; console.error(e); }
 
   const SERIES = {
     DCDS: {src: 'fund_history', f: r => r.code === 'DCDS', y: 'nav', unit: 'đ'},
@@ -188,16 +191,18 @@ footer{color:var(--muted);font-size:11px;margin-top:20px;display:flex;flex-wrap:
   };
   const shortV = v => Math.abs(v) >= 1e6 ? (v / 1e6).toLocaleString('vi-VN', {maximumFractionDigits: 1}) + 'tr' : Math.abs(v) >= 1e3 ? (v / 1e3).toLocaleString('vi-VN', {maximumFractionDigits: 1}) + 'k' : String(v);
   const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-  function draw(){
+  function draw(only){  // only: chỉ vẽ các biểu đồ dùng file lịch sử này
     const btn = document.querySelector('#gia .range button[aria-pressed="true"]');
     const days = btn ? +btn.dataset.range : 91;
     document.querySelectorAll('#gia .chart').forEach(el => {
       const s = SERIES[el.dataset.series];
+      if (only && s.src !== only) return;
+      if (D[s.src] === undefined || document.readyState === 'loading') return;  // chưa tải xong: giữ chỗ trống
       el.replaceChildren();
       const chg = document.getElementById('c-' + el.dataset.series);
       if (chg) { chg.textContent = ''; chg.className = 'chg'; }
       const msg = t => { const d = document.createElement('div'); d.className = 'empty'; d.textContent = t; el.append(d); };
-      if (!D[s.src]) return msg('Không tải được lịch sử giá.');
+      if (!D[s.src] || !window.d3) return msg('Không tải được lịch sử giá.');
       const parse = d3.utcParse('%Y-%m-%d');
       let pts = rows(s.src).filter(s.f).map(r => ({t: parse(r.date), v: +r[s.y]})).filter(p => p.t && isFinite(p.v)).sort((a, b) => a.t - b.t);
       let cut = null;
@@ -261,14 +266,11 @@ footer{color:var(--muted);font-size:11px;margin-top:20px;display:flex;flex-wrap:
       });
     });
   }
-  drawRates();
   // ---------- DCA ----------
-  const btc0 = rows('btc')[0] || {};
-  const FX = btc0.usd ? btc0.vnd / btc0.usd : null;  // tỷ giá USD/VND hiện tại
   const DCA_ASSETS = [
     {key: 'DCDS', name: 'DCDS', fx: 1}, {key: 'VESAF', name: 'VESAF', fx: 1},
     {key: 'E1VFVN30', name: 'E1VFVN30', fx: 1}, {key: 'FUEVFVND', name: 'FUEVFVND', fx: 1},
-    {key: 'BTC', name: 'Bitcoin', fx: FX},
+    {key: 'BTC', name: 'Bitcoin', get fx(){ const b = rows('btc')[0] || {}; return b.usd ? b.vnd / b.usd : null; }},
     {key: 'GOLD', name: 'Vàng DOJI', fx: 1}
   ];
   const seriesPts = key => { const s = SERIES[key]; return rows(s.src).filter(s.f).map(r => ({d: r.date, v: +r[s.y]})).filter(p => p.d && isFinite(p.v) && p.v > 0).sort((a, b) => a.d < b.d ? -1 : 1); };
@@ -310,6 +312,7 @@ footer{color:var(--muted);font-size:11px;margin-top:20px;display:flex;flex-wrap:
   const getAmt = () => +String(amtEl.value).replace(/[^\d]/g, '') || 0;
   amtEl.addEventListener('blur', () => { amtEl.value = nf.format(getAmt()); });
   function drawDca(){
+    if (!loaded) return;
     const amount = getAmt(), day = +dayEl.value;
     const body = document.getElementById('dca-body');
     body.replaceChildren();
@@ -351,6 +354,7 @@ footer{color:var(--muted);font-size:11px;margin-top:20px;display:flex;flex-wrap:
     drawDcaChart();
   }
   function drawDcaChart(){
+    if (!loaded) return;
     const amount = getAmt(), day = +dayEl.value;
     const key = document.getElementById('dca-asset').value;
     const a = DCA_ASSETS.find(x => x.key === key);
@@ -364,6 +368,7 @@ footer{color:var(--muted);font-size:11px;margin-top:20px;display:flex;flex-wrap:
     [['Đã bỏ vào', vnd(r.invested) + ' đ', ''], ['Giá trị hiện tại', vnd(r.value) + ' đ', ''], ['Lãi / lỗ', shortVnd(r.pl) + ' đ (' + pctTxt(r.pct) + ')', r.pl > 0 ? 'up' : r.pl < 0 ? 'down' : ''], ['Nếu gửi tiết kiệm', vnd(sEnd) + ' đ', ''], ['Chênh lệch so với tiết kiệm', shortVnd(r.value - sEnd) + ' đ', r.value - sEnd > 0 ? 'up' : r.value - sEnd < 0 ? 'down' : '']].forEach(([l, v, c]) => {
       const d = document.createElement('div'); d.textContent = l; const b = document.createElement('b'); b.textContent = v; if (c) b.className = c; d.append(b); sum.append(d);
     });
+    if (!window.d3) { const d = document.createElement('div'); d.className = 'empty'; d.textContent = 'Không tải được biểu đồ.'; el.append(d); return; }
     const parse = d3.utcParse('%Y-%m-%d');
     const rate = getRate(), sdates = depositDates(day, years, r.trace[r.trace.length - 1].t);
     const pts = r.trace.map(p => ({t: parse(p.t), inv: p.inv, val: p.val, sav: savingsAt(sdates, amount, rate, p.t).val}));
@@ -412,6 +417,17 @@ footer{color:var(--muted);font-size:11px;margin-top:20px;display:flex;flex-wrap:
   document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => { history.replaceState(null, '', '#' + b.dataset.tab); showTab(b.dataset.tab); }));
   window.addEventListener('resize', () => { if (!document.getElementById('dca').hidden) { clearTimeout(rt); rt = setTimeout(drawDcaChart, 150); } });
   showTab(location.hash === '#dca' ? 'dca' : 'gia');
+
+  // ---------- Tải dữ liệu: giá trước, biểu đồ vẽ dần khi từng file lịch sử về ----------
+  const isHidden = id => document.getElementById(id).hidden;
+  const loadPrices = async () => { await Promise.all(PRICES.map(load)); showPrices(); drawRates(); };
+  await Promise.all([pre ? null : loadPrices(), ...HISTORY.map(async n => { await load(n); await domReady; if (!isHidden('gia')) draw(n); })]);
+  // Trang có thể nằm trong bộ nhớ đệm 10 phút: lịch sử mới hơn giá nhúng thì tải lại giá
+  if (pre && latest(HISTORY) > latest(PRICES)) await loadPrices();
+  loaded = true;
+  showPrices();
+  if (!isHidden('dca')) drawDca();
+  document.getElementById('dca').classList.remove('wait');
 })();
 </script>
 </body>
